@@ -1,8 +1,14 @@
 # ============================================================
 # INSTALL PC - Executable unique
-# Version 1.0-beta.6 - CleBitlocker + CompteAdmin integres (PNL OU ordi), 
-#              log AppendAllTex, raccourci fixe, Balabolka portable
-#			 verification presence et MAJ pour NVSA et Handy, , presence pour Balabolka, Onenote et Polices
+# Version 1.0 - Consolidation complete, accolades verifiees
+#   - Handy reinsere (bloc qui manquait)
+#   - PDF-XChange : verification registre (plus de faux OK)
+#   - OneNote : winget desktop (pas msstore) + protection donnees
+#   - NVSA : re-tel. seulement si nouvelle version, lance toujours
+#   - Balabolka / Polices : installe une seule fois
+#   - Raccourci via explorer.exe (fix redirection profil)
+#   - Cle BitLocker + CompteAdmin integres (PNL OU ordi)
+#   - Log AppendAllText, garde-fou reseau, anti-double-lancement
 # ============================================================
 
 $IsAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -89,26 +95,24 @@ function Test-Internet {
 # CLE BITLOCKER + COMPTE ADMIN (integree)
 # ============================================================
 function Invoke-CleBitlocker {
-    # Autorisation : PC "PNL*" OU session "ordi*"
     if (($env:COMPUTERNAME -notlike "PNL*") -and ($env:USERNAME -notlike "ordi*")) {
         $null = [System.Windows.MessageBox]::Show(
-            "Cet outil est reserve aux PC et comptes lycéens de la Region Normandie.`nSi tu es dans le bon cadre, rapproche-toi du mediateur numerique.",
-            "Accès refusé", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning)
-        return
+            "Cet outil est reserve aux PC et comptes lyceens de la Region Normandie.`nSi tu es dans le bon cadre, rapproche-toi du mediateur numerique.",
+            "Acces refuse", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning)
+        return $false
     }
-    # Uniquement depuis le disque C
     $SelfPath = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
     if ($SelfPath.Substring(0,1) -ne "C") {
         $null = [System.Windows.MessageBox]::Show(
             "Copie et lance cet outil depuis le disque C: de cet ordi.",
             "Information", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning)
-        return
+        return $false
     }
     try {
         $ComputerName = $env:COMPUTERNAME
         $UserName     = $env:USERNAME
         $Date         = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
-        $FilePath = Join-Path $Desktop ("Clé-BitLocker_" + $ComputerName + "_" + $UserName + "_" + $Date + ".txt")
+        $FilePath = Join-Path $Desktop ("Cle-BitLocker_" + $ComputerName + "_" + $UserName + "_" + $Date + ".txt")
 
         $BLV = Get-BitLockerVolume -MountPoint "C:"
         $Recovery = ($BLV.KeyProtector | Where-Object { $_.KeyProtectorType -eq "RecoveryPassword" }).RecoveryPassword
@@ -127,13 +131,12 @@ function Invoke-CleBitlocker {
             $Recovery
             ""
             "==== COMPTES DE CONNEXION ===="
-            "Compte Region : $UserName@educ.normandie.fr (existe tant que tu es lycéen)"
+            "Compte Region : $UserName@educ.normandie.fr (existe tant que tu es lyceen)"
             "Compte personnel : .\Admin"
             "Autres comptes locaux eventuels : $AccountsText"
         )
         $Text | Out-File -FilePath $FilePath -Encoding UTF8 -Force
 
-        # Compte admin local
         $LocalUser = "Admin"
         $jour = (Get-Date).DayOfWeek
         $PlainPassword = switch ($jour) {
@@ -154,23 +157,23 @@ function Invoke-CleBitlocker {
         Add-LocalGroupMember -Group $AdminGroup -Member $LocalUser -ErrorAction SilentlyContinue | Out-Null
 
         $msg = @(
-            "Clé BitLocker obtenue !"
-            "La clé BitLocker de ce PC est :"
+            "Cle BitLocker obtenue !"
+            "La cle BitLocker de ce PC est :"
             "$Recovery"
-            "Elle est enregistrée dans un fichier sur le bureau."
+            "Elle est enregistree dans un fichier sur le bureau."
             "Il FAUT absolument en garder une copie ailleurs !"
-            "Prends une photo de cet écran dès maintenant !"
+            "Prends une photo de cet ecran des maintenant !"
             ""
-            "Nouveau compte créé !"
-            "Ton compte .\Admin a été créé."
-            "Son mot de passe va t'être donné par le médiateur numérique."
-            "Ce mot de passe DOIT être changé dès la première connexion."
+            "Nouveau compte cree !"
+            "Ton compte .\Admin a ete cree."
+            "Son mot de passe va t'etre donne par le mediateur numerique."
+            "Ce mot de passe DOIT etre change des la premiere connexion."
             ""
-            "À RETENIR :"
+            "A RETENIR :"
             "Ton compte personnel : .\Admin"
-            "Compte Région : $UserName@educ.normandie.fr"
-            "Tant que tu es lycéen, le compte Région peut être utilisé."
-            "Lorsque tu ne seras plus lycéen, utilise ton compte personnel."
+            "Compte Region : $UserName@educ.normandie.fr"
+            "Tant que tu es lyceen, le compte Region peut etre utilise."
+            "Lorsque tu ne seras plus lyceen, utilise ton compte personnel."
         ) -join [Environment]::NewLine
         $null = [System.Windows.MessageBox]::Show($msg, "Confirmation", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information)
         return $true
@@ -289,6 +292,7 @@ $Window.Add_ContentRendered({
     $stepIndex = 0
     function Inc-Progress { $script:stepIndex++; $Progress.Value = [math]::Min(100, ($script:stepIndex / $totalSteps * 100)) }
 
+    # --- SmartScreen OFF ---
     Add-Step "Desactivation SmartScreen"
     try {
         $regPath = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System"
@@ -298,7 +302,7 @@ $Window.Add_ContentRendered({
     } catch { Fail-Step "Desactivation SmartScreen" }
     Inc-Progress
 
-    # --- Cle BitLocker (integree, message photo conserve) ---
+    # --- Cle BitLocker (integree) ---
     if ($cfg.bitlocker) {
         Add-Step "Cle BitLocker + Compte Admin"
         try {
@@ -308,8 +312,7 @@ $Window.Add_ContentRendered({
         Inc-Progress
     }
 
-    # --- Voix NVSA (GitHub, francais silencieux) ---
-    # --- Voix NVSA (telecharge seulement si nouvelle version, lance toujours) ---
+    # --- Voix NVSA (re-tel. seulement si nouvelle version, lance toujours) ---
     if ($cfg.voix) {
         Add-Step "Voix naturelles NVSA"
         if (-not $online) { Fail-Step "Voix NVSA (hors-ligne)" }
@@ -321,19 +324,15 @@ $Window.Add_ContentRendered({
                 $release = Invoke-RestMethod -Uri $api -Headers @{ "User-Agent" = "InstallPC" } -UseBasicParsing
                 $asset = $release.assets | Where-Object { $_.name -like "*x86_x64.zip" } | Select-Object -First 1
                 if (-not $asset) { throw "Asset x86_x64 introuvable" }
-
                 $installedVer = $null
                 if (Test-Path $verFile) { $installedVer = (Get-Content $verFile -Raw).Trim() }
-
                 if ($installedVer -eq $asset.name -and (Test-Path (Join-Path $nvsaDst "Installer.exe"))) {
-                    # Deja a jour : pas de telechargement, on lance juste l'installateur local
                     Log-File "NVSA deja a jour ($($asset.name)) - relance installateur"
                     $installer = Get-ChildItem -Path $nvsaDst -Filter "Installer.exe" -Recurse | Select-Object -First 1
                     Unblock-File $installer.FullName -ErrorAction SilentlyContinue
                     Start-Process $installer.FullName -ArgumentList "/S" -WorkingDirectory $installer.DirectoryName -Wait
                     Done-Step "Voix naturelles NVSA"
                 } else {
-                    # Nouvelle version ou absente : telechargement + install
                     Log-File "NVSA a telecharger ($($asset.name))"
                     $zipPath = Join-Path $env:TEMP $asset.name
                     Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath -UseBasicParsing -TimeoutSec 120
@@ -354,13 +353,12 @@ $Window.Add_ContentRendered({
         Inc-Progress
     }
 
-    # --- Balabolka (portable, lien officieJ, installation unique sans MAJ automatique) ---
+    # --- Balabolka (portable, installe une seule fois) ---
     if ($cfg.balabolka) {
         Add-Step "Balabolka (portable)"
         $dst  = "C:\Tools\balabolka_portable"
         $exe  = Get-ChildItem -Path $dst -Filter "balabolka.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($exe) {
-            # Deja installe : on cree juste le raccourci, pas de telechargement
             Log-File "Balabolka deja installe - raccourci seul"
             $WScript = New-Object -ComObject WScript.Shell
             $lnk = $WScript.CreateShortcut((Join-Path $Desktop "Balabolka.lnk"))
@@ -396,7 +394,8 @@ $Window.Add_ContentRendered({
         }
         Inc-Progress
     }
-# --- Handy (winget) ---
+
+    # --- Handy (winget) ---
     if ($cfg.handy) {
         Add-Step "Handy (dictee vocale)"
         if (-not $online) { Fail-Step "Handy (hors-ligne)" }
@@ -410,18 +409,17 @@ $Window.Add_ContentRendered({
     } else {
         Log-File "Handy non demande (case decochee) - skip"
     }
-	
-    # --- PDF-XChange (winget) ---
- # --- PDF-XChange (winget, verification reelle) ---
+
+    # --- PDF-XChange (winget, verification registre reelle) ---
     if ($cfg.pdfx) {
         Add-Step "PDF-XChange Editor"
         if (-not $online) { Fail-Step "PDF-XChange (hors-ligne)" }
         else {
             try {
-                $regUn = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
-                $regUn64 = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+                $regBases = @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                              "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")
                 $installed = $false
-                foreach ($base in @($regUn, $regUn64)) {
+                foreach ($base in $regBases) {
                     $hit = Get-ChildItem $base -ErrorAction SilentlyContinue | Where-Object {
                         (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like "*PDF-XChange*"
                     }
@@ -432,59 +430,48 @@ $Window.Add_ContentRendered({
                     Done-Step "PDF-XChange Editor"
                 } else {
                     Start-Process "winget" -ArgumentList "install -e --id TrackerSoftware.PDF-XChangeEditor --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow
-                    # Re-verifie reellement la presence
                     $ok = $false
-                    foreach ($base in @($regUn, $regUn64)) {
+                    foreach ($base in $regBases) {
                         $hit = Get-ChildItem $base -ErrorAction SilentlyContinue | Where-Object {
                             (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like "*PDF-XChange*"
                         }
                         if ($hit) { $ok = $true; break }
                     }
                     if ($ok) { Done-Step "PDF-XChange Editor" }
-                    else { Log-File "PDF-XChange : winget n'a rien installe (verifie le log winget)"; Fail-Step "PDF-XChange Editor" }
+                    else { Log-File "PDF-XChange : winget n'a rien installe"; Fail-Step "PDF-XChange Editor" }
                 }
             } catch { Fail-Step "PDF-XChange Editor" }
         }
         Inc-Progress
     }
 
-
-# --- OneNote (winget desktop, PAS msstore, NE JAMAIS mettre a jour si present) ---
+    # --- OneNote (winget desktop, PAS msstore, NE JAMAIS mettre a jour si present) ---
     if ($cfg.onenote) {
         Add-Step "OneNote"
         if (-not $online) { Fail-Step "OneNote (hors-ligne)" }
         else {
             try {
-                # Detection : AppxPackage (nouveau OneNote) OU registre Uninstall
                 $found = $false
                 if (Get-AppxPackage | Where-Object { $_.Name -match "OneNote" }) { $found = $true }
                 if (-not $found) {
                     foreach ($base in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
                                         "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
-                        if (Get-ChildItem $base -ErrorAction SilentlyContinue | Where-Object {
-                            (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -match "OneNote" }) { $found = $true; break }
+                        $hit = Get-ChildItem $base -ErrorAction SilentlyContinue | Where-Object {
+                            (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -match "OneNote"
+                        }
+                        if ($hit) { $found = $true; break }
                     }
                 }
                 if ($found) {
-                    # PROTECTION DONNEES ELEVE : OneNote deja present -> on n'y touche PAS
                     Log-File "OneNote deja present - AUCUNE action (protection donnees eleve)"
                     Done-Step "OneNote (deja present)"
                 } else {
-                    # Installation initiale uniquement (source desktop winget, pas msstore)
                     $p = Start-Process "winget" -ArgumentList "install -e --id Microsoft.OneNote --source winget --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow -PassThru
                     Log-File "OneNote : code retour winget desktop = $($p.ExitCode)"
                     $deadline = (Get-Date).AddMinutes(3); $installed = $false
                     while ((Get-Date) -lt $deadline -and -not $installed) {
                         Start-Sleep -Seconds 5
                         if (Get-AppxPackage | Where-Object { $_.Name -match "OneNote" }) { $installed = $true }
-                        if (-not $installed) {
-                            foreach ($base in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-                                                "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
-                                if (Get-ChildItem $base -ErrorAction SilentlyContinue | Where-Object {
-                                    (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -match "OneNote" }) { $installed = $true; break }
-                                }
-                            }
-                        }
                     }
                     if ($installed) { Done-Step "OneNote" }
                     else { Log-File "OneNote non installe (code $($p.ExitCode))"; Fail-Step "OneNote (non installe)" }
@@ -494,7 +481,7 @@ $Window.Add_ContentRendered({
         Inc-Progress
     }
 
-    # --- Polices (zip, durci, verification OpenDys avant installation) ---
+    # --- Polices (zip, installe une seule fois) ---
     if ($cfg.polices) {
         Add-Step "Polices dyslexie"
         $regName = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
@@ -566,8 +553,8 @@ $Window.Add_ContentRendered({
         Inc-Progress
     }
 
-    # --- Raccourci CompteRegion (cmd initialement et non lnk) ---
-   Add-Step "Raccourci CompteRegion"
+    # --- Raccourci CompteRegion (via explorer.exe, cible stable) ---
+    Add-Step "Raccourci CompteRegion"
     try {
         Get-ChildItem $Desktop -Filter "Mes fichiers*.lnk" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
         Get-ChildItem $Desktop -Filter "Mes fichiers*.cmd"  -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -575,7 +562,6 @@ $Window.Add_ContentRendered({
             $userFolder = "C:\Users\$targetUser"
             if ($userFolder -match "\\Admin$") { throw "cible admin refusee" }
             if (-not (Test-Path $userFolder)) { New-Item -ItemType Directory -Path $userFolder -Force | Out-Null }
-
             $lnkPath = Join-Path $Desktop ("Mes fichiers - $targetUser.lnk")
             $shell = New-Object -ComObject WScript.Shell
             $lnk = $shell.CreateShortcut($lnkPath)
@@ -593,6 +579,7 @@ $Window.Add_ContentRendered({
     } catch { Fail-Step "Raccourci CompteRegion : $($_.Exception.Message)" }
     Inc-Progress
 
+    # --- SmartScreen ON ---
     Add-Step "Reactivation SmartScreen"
     try {
         $regPath = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System"
