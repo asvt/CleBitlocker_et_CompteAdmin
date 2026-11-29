@@ -3,33 +3,24 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Configuration de ton PC</title>
+<title>Installation de ton PC</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: 'Segoe UI', sans-serif; background: #f5f7fa; min-height: 100vh; padding: 20px; display: flex; align-items: center; justify-content: center; }
-.card { width: 100%; max-width: 760px; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08); }
+.card { width: 100%; max-width: 560px; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08); }
 .header { background: linear-gradient(135deg, #003C7D, #0066B3); padding: 24px 28px; color: #fff; }
 .header h1 { font-size: 22px; font-weight: 700; }
 .header p { font-size: 13px; color: #D6E4F0; margin-top: 4px; }
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; padding: 24px 28px; }
-.section { font-size: 11px; font-weight: 700; color: #00A651; text-transform: uppercase; margin: 14px 0 6px; letter-spacing: 0.5px; }
-.section:first-child { margin-top: 0; }
-.section.orange { color: #F39200; }
-.item { display: flex; align-items: center; padding: 12px 14px; margin: 4px 0; border-radius: 10px; border: 2px solid #e8ecf0; cursor: pointer; transition: all 0.15s; user-select: none; min-height: 50px; }
-.item:hover { border-color: #00A651; background: #f0faf5; }
-.item.checked { border-color: #00A651; background: #f0faf5; }
-.item input { display: none; }
-.item .box { width: 24px; height: 24px; border-radius: 6px; border: 2px solid #ccc; margin-right: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all 0.15s; }
-.item.checked .box { background: #00A651; border-color: #00A651; }
-.item.checked .box::after { content: '✓'; color: #fff; font-size: 15px; font-weight: 700; }
-.item .label { font-size: 15px; color: #333; font-weight: 500; }
-.item .sub { font-size: 12px; color: #888; margin-top: 2px; }
+.body { padding: 24px 28px; }
+.intro { font-size: 14px; color: #444; line-height: 1.6; margin-bottom: 18px; }
+.list { list-style: none; }
+.list li { display: flex; align-items: center; padding: 10px 14px; margin: 6px 0; border-radius: 10px; border: 2px solid #e8ecf0; }
+.list li .tick { width: 24px; height: 24px; border-radius: 6px; background: #00A651; color: #fff; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-right: 12px; flex-shrink: 0; }
+.list li .label { font-size: 15px; color: #333; font-weight: 500; }
+.list li .sub { font-size: 12px; color: #888; margin-top: 2px; }
 .footer { padding: 0 28px 24px; }
-.btns { display: flex; gap: 12px; }
-.btn { flex: 1; padding: 16px; font-size: 16px; font-weight: 700; color: #fff; background: #00A651; border: none; border-radius: 12px; cursor: pointer; transition: background 0.15s; }
+.btn { width: 100%; padding: 16px; font-size: 16px; font-weight: 700; color: #fff; background: #00A651; border: none; border-radius: 12px; cursor: pointer; transition: background 0.15s; }
 .btn:hover { background: #008c44; }
-.btn.secondary { background: #003C7D; }
-.btn.secondary:hover { background: #002a5a; }
 .btn:disabled { background: #ccc; cursor: not-allowed; }
 .instructions { display: none; margin-top: 16px; padding: 14px; background: #f0faf5; border-radius: 10px; border: 1px solid #00A651; font-size: 13px; color: #444; line-height: 1.8; }
 .instructions code { background: #e8ecf0; padding: 2px 6px; border-radius: 4px; font-size: 12px; }
@@ -38,101 +29,35 @@ body { font-family: 'Segoe UI', sans-serif; background: #f5f7fa; min-height: 100
 <body>
 <div class="card">
   <div class="header">
-    <h1>⚙️ Configuration du PC</h1>
-    <p>Coche ce dont tu as besoin, puis télécharge les 2 fichiers.</p>
+    <h1>⚙️ Installation de ton PC</h1>
+    <p>Télécharge l'installeur, double-clique dessus, et laisse-le travailler.</p>
   </div>
-  <div class="grid">
-    <div>
-      <div class="section">Essentiel</div>
-      <label class="item checked">
-        <input type="checkbox" name="bitlocker" checked>
-        <span class="box"></span>
-        <div><div class="label">Clé BitLocker + Compte Admin</div><div class="sub">Chiffrement + compte local administrateur</div></div>
-      </label>
-      <div class="section">Voix et lecture</div>
-      <label class="item checked">
-        <input type="checkbox" name="voix" checked>
-        <span class="box"></span>
-        <div><div class="label">Voix naturelles (français)</div><div class="sub">Lecture à voix haute (NVSA)</div></div>
-      </label>
-      <label class="item checked">
-        <input type="checkbox" name="balabolka" checked>
-        <span class="box"></span>
-        <div><div class="label">Balabolka</div><div class="sub">Lecteur d'écran + export audio</div></div>
-      </label>
-    </div>
-    <div>
-      <div class="section">Dictée</div>
-      <label class="item">
-        <input type="checkbox" name="handy">
-        <span class="box"></span>
-        <div><div class="label">Handy (dictée vocale)</div><div class="sub">Écrire en parlant, hors-ligne (Whisper)</div></div>
-      </label>
-      <div class="section">Navigateur</div>
-      <label class="item checked">
-        <input type="checkbox" name="extensions" checked>
-        <span class="box"></span>
-        <div><div class="label">Extensions lecture</div><div class="sub">BeeLine, Readapt, Natural Reader</div></div>
-      </label>
-      <div class="section orange">Options</div>
-      <label class="item">
-        <input type="checkbox" name="pdfx">
-        <span class="box"></span>
-        <div><div class="label">PDF-XChange Editor</div><div class="sub">Lecture et annotation PDF</div></div>
-      </label>
-      <label class="item">
-        <input type="checkbox" name="onenote">
-        <span class="box"></span>
-        <div><div class="label">OneNote</div><div class="sub">Prise de notes (Microsoft Store)</div></div>
-      </label>
-      <label class="item checked">
-        <input type="checkbox" name="polices">
-        <span class="box"></span>
-        <div><div class="label">Polices dyslexie</div><div class="sub">Luciole, OpenDyslexic, Andika…</div></div>
-      </label>
-    </div>
+  <div class="body">
+    <div class="intro">L'installeur configure automatiquement tout ce dont tu as besoin. Connexion internet requise.</div>
+    <ul class="list">
+      <li><span class="tick">✓</span><div><div class="label">Clé BitLocker + Compte Admin</div><div class="sub">Chiffrement + compte local administrateur</div></div></li>
+      <li><span class="tick">✓</span><div><div class="label">Voix naturelles (français)</div><div class="sub">Lecture à voix haute (NVSA)</div></div></li>
+      <li><span class="tick">✓</span><div><div class="label">Balabolka</div><div class="sub">Lecteur d'écran + export audio</div></div></li>
+      <li><span class="tick">✓</span><div><div class="label">Polices dyslexie</div><div class="sub">Luciole, OpenDyslexic, Andika…</div></div></li>
+      <li><span class="tick">✓</span><div><div class="label">Extensions lecture</div><div class="sub">BeeLine, Readapt, Natural Reader</div></div></li>
+    </ul>
   </div>
   <div class="footer">
-    <div class="btns">
-      <button class="btn secondary" id="btnCfg" onclick="stepCfg()">📥 1. Ma config</button>
-      <button class="btn" id="btnExe" onclick="stepExe()">📥 2. L'installeur</button>
-    </div>
+    <button class="btn" id="btnExe" onclick="stepExe()">📥 Télécharger l'installeur</button>
     <div class="instructions" id="instructions">
-      <strong>✅ Les 2 fichiers sont téléchargés.</strong><br>
-      1. Place <code>config.json</code> dans le même dossier que <code>Install_PC.exe</code><br>
-      2. Double-clique sur <code>Install_PC.exe</code> et attends la fin (connexion requise)
+      <strong>✅ L'installeur est téléchargé.</strong><br>
+      Double-clique sur <code>Install_PC.exe</code> et attends la fin (connexion requise).
     </div>
   </div>
 </div>
 <script>
-document.querySelectorAll('.item').forEach(item => {
-  const input = item.querySelector('input');
-  input.addEventListener('change', () => item.classList.toggle('checked', input.checked));
-});
-function stepCfg() {
-  const cfg = {};
-  document.querySelectorAll('.item input').forEach(input => { cfg[input.name] = input.checked; });
-  const blob = new Blob([JSON.stringify(cfg, null, 2)], {type: 'application/json'});
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'config.json';
-  a.click();
-  document.getElementById('btnCfg').disabled = true;
-  document.getElementById('btnCfg').textContent = '✓ Config téléchargée';
-  checkDone();
-}
 function stepExe() {
   const a = document.createElement('a');
   a.href = 'https://github.com/asvt/CleBitlocker_et_CompteAdmin/releases/latest/download/Install_PC.exe';
   a.click();
   document.getElementById('btnExe').disabled = true;
   document.getElementById('btnExe').textContent = '✓ Installeur téléchargé';
-  checkDone();
-}
-function checkDone() {
-  if (document.getElementById('btnCfg').disabled && document.getElementById('btnExe').disabled) {
-    document.getElementById('instructions').style.display = 'block';
-  }
+  document.getElementById('instructions').style.display = 'block';
 }
 </script>
 </body>
