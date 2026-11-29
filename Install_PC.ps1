@@ -1,7 +1,8 @@
 # ============================================================
 # INSTALL PC - Executable unique
-# Version 1.1 - Detection internet via GitHub (pas Google),
-#               log renomme install_PC_log.txt
+# Version 1.2 - Fix Handy/PDF-XChange/OneNote/Polices
+#               winget source update global, scope machine Handy,
+#               fallback MSI PDF-XChange, log polices detaille
 # ============================================================
 
 $IsAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -80,7 +81,7 @@ if (-not (Test-Path $cfgPath)) {
     }
 }
 
-# --- Detection internet : teste GitHub en priorité (domaine utile), puis Google ---
+# --- Detection internet ---
 function Test-Internet {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     foreach ($probe in @("https://github.com", "https://www.google.com", "https://www.microsoft.com")) {
@@ -88,15 +89,27 @@ function Test-Internet {
             $null = Invoke-WebRequest -Uri $probe -UseBasicParsing -TimeoutSec 8 -ErrorAction Stop
             Log-File "Connexion OK via $probe"
             return $true
-        } catch {
-            Log-File "Probe echouee : $probe"
+        } catch { Log-File "Probe echouee : $probe" }
+    }
+    return $false
+}
+
+# --- Helper registre ---
+function Test-WingetInstalled {
+    param([string]$pattern)
+    $regBases = @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                  "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")
+    foreach ($base in $regBases) {
+        $hit = Get-ChildItem $base -ErrorAction SilentlyContinue | Where-Object {
+            (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like "*$pattern*"
         }
+        if ($hit) { return $true }
     }
     return $false
 }
 
 # ============================================================
-# CLE BITLOCKER + COMPTE ADMIN (integree)
+# CLE BITLOCKER + COMPTE ADMIN
 # ============================================================
 function Invoke-CleBitlocker {
     if (($env:COMPUTERNAME -notlike "PNL*") -and ($env:USERNAME -notlike "ordi*")) {
@@ -117,14 +130,11 @@ function Invoke-CleBitlocker {
         $UserName     = $env:USERNAME
         $Date         = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
         $FilePath = Join-Path $Desktop ("Cle-BitLocker_" + $ComputerName + "_" + $UserName + "_" + $Date + ".txt")
-
         $BLV = Get-BitLockerVolume -MountPoint "C:"
         $Recovery = ($BLV.KeyProtector | Where-Object { $_.KeyProtectorType -eq "RecoveryPassword" }).RecoveryPassword
-
         $OtherAccounts = Get-LocalUser | Where-Object { $_.Name -ne $UserName -and $_.Name -ne "Admin" } | Select-Object -ExpandProperty Name
         $AccountsText = $OtherAccounts -join ", "
         if (-not $AccountsText) { $AccountsText = "Aucun autre compte local" }
-
         $Text = @(
             "==== INFORMATIONS DE CET ORDINATEUR ===="
             "Nom du PC   : $ComputerName"
@@ -140,7 +150,6 @@ function Invoke-CleBitlocker {
             "Autres comptes locaux eventuels : $AccountsText"
         )
         $Text | Out-File -FilePath $FilePath -Encoding UTF8 -Force
-
         $LocalUser = "Admin"
         $jour = (Get-Date).DayOfWeek
         $PlainPassword = switch ($jour) {
@@ -159,7 +168,6 @@ function Invoke-CleBitlocker {
         }
         $AdminGroup = (Get-LocalGroup | Where-Object { $_.SID -eq "S-1-5-32-544" }).Name
         Add-LocalGroupMember -Group $AdminGroup -Member $LocalUser -ErrorAction SilentlyContinue | Out-Null
-
         $msg = @(
             "Cle BitLocker obtenue !"
             "La cle BitLocker de ce PC est :"
@@ -186,7 +194,6 @@ function Invoke-CleBitlocker {
         return $false
     }
 }
-
 # ============================================================
 # INTERFACE
 # ============================================================
@@ -287,6 +294,7 @@ $Window.Add_ContentRendered({
     if ($cfg.bitlocker)   { $totalSteps++ }
     if ($cfg.voix)        { $totalSteps++ }
     if ($cfg.balabolka)   { $totalSteps++ }
+    if ($cfg.handy -or $cfg.pdfx -or $cfg.onenote -or $cfg.bureautique) { $totalSteps++ }
     if ($cfg.handy)       { $totalSteps++ }
     if ($cfg.pdfx)        { $totalSteps++ }
     if ($cfg.onenote)     { $totalSteps++ }
@@ -306,7 +314,7 @@ $Window.Add_ContentRendered({
     } catch { Fail-Step "Desactivation SmartScreen" }
     Inc-Progress
 
-    # --- Cle BitLocker (integree) ---
+    # --- Cle BitLocker ---
     if ($cfg.bitlocker) {
         Add-Step "Cle BitLocker + Compte Admin"
         try {
@@ -316,7 +324,7 @@ $Window.Add_ContentRendered({
         Inc-Progress
     }
 
-    # --- Voix NVSA (re-tel. seulement si nouvelle version, lance toujours) ---
+    # --- Voix NVSA ---
     if ($cfg.voix) {
         Add-Step "Voix naturelles NVSA"
         if (-not $online) { Fail-Step "Voix NVSA (hors-ligne)" }
@@ -357,7 +365,7 @@ $Window.Add_ContentRendered({
         Inc-Progress
     }
 
-    # --- Balabolka (portable, installe une seule fois) ---
+    # --- Balabolka (portable) ---
     if ($cfg.balabolka) {
         Add-Step "Balabolka (portable)"
         $dst  = "C:\Tools\balabolka_portable"
@@ -399,14 +407,50 @@ $Window.Add_ContentRendered({
         Inc-Progress
     }
 
-    # --- Handy (winget) ---
+    # --- WINGET SOURCE UPDATE (une seule fois, avant toute utilisation winget) ---
+    $wingetReady = $false
+    if ($online -and ($cfg.handy -or $cfg.pdfx -or $cfg.onenote -or $cfg.bureautique)) {
+        Add-Step "Initialisation winget"
+        try {
+            $p = Start-Process "winget" -ArgumentList "source update --accept-source-agreements" -Wait -NoNewWindow -PassThru
+            Log-File "winget source update : code=$($p.ExitCode)"
+            $wingetReady = ($p.ExitCode -eq 0)
+            if ($wingetReady) { Done-Step "Initialisation winget" }
+            else { Fail-Step "Initialisation winget (code $($p.ExitCode))" }
+        } catch { Fail-Step "Initialisation winget" }
+        Inc-Progress
+    }
+# --- Handy (winget, scope machine + verification reelle) ---
     if ($cfg.handy) {
         Add-Step "Handy (dictee vocale)"
         if (-not $online) { Fail-Step "Handy (hors-ligne)" }
+        elseif (-not $wingetReady) { Fail-Step "Handy (winget non initialise)" }
         else {
             try {
-                Start-Process "winget" -ArgumentList "install -e --id cjpais.Handy --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow
-                Done-Step "Handy (dictee vocale)"
+                $handyExe = Get-ChildItem "C:\Program Files\Handy","C:\Program Files (x86)\Handy","$env:LOCALAPPDATA\Programs\Handy" -Filter "Handy.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($handyExe) {
+                    Log-File "Handy deja present : $($handyExe.FullName)"
+                } else {
+                    $p = Start-Process "winget" -ArgumentList "install -e --id cjpais.Handy --source winget --scope machine --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow -PassThru
+                    Log-File "Handy : code retour winget = $($p.ExitCode)"
+                    $deadline = (Get-Date).AddSeconds(45)
+                    while ((Get-Date) -lt $deadline -and -not $handyExe) {
+                        Start-Sleep -Seconds 3
+                        $handyExe = Get-ChildItem "C:\Program Files\Handy","C:\Program Files (x86)\Handy","$env:LOCALAPPDATA\Programs\Handy" -Filter "Handy.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+                    }
+                }
+                if ($handyExe) {
+                    $WScript = New-Object -ComObject WScript.Shell
+                    $lnk = $WScript.CreateShortcut((Join-Path $Desktop "Handy.lnk"))
+                    $lnk.TargetPath = $handyExe.FullName
+                    $lnk.WorkingDirectory = $handyExe.DirectoryName
+                    $lnk.Description = "Handy - dictee vocale"
+                    $lnk.Save()
+                    Done-Step "Handy (dictee vocale)"
+                } else {
+                    Log-File "Handy : exe introuvable apres install"
+                    Fail-Step "Handy (non installe)"
+                }
             } catch { Fail-Step "Handy (dictee vocale)" }
         }
         Inc-Progress
@@ -414,123 +458,139 @@ $Window.Add_ContentRendered({
         Log-File "Handy non demande (case decochee) - skip"
     }
 
-    # --- PDF-XChange (winget, verification registre reelle) ---
+    # --- PDF-XChange (winget + fallback MSI direct) ---
     if ($cfg.pdfx) {
         Add-Step "PDF-XChange Editor"
         if (-not $online) { Fail-Step "PDF-XChange (hors-ligne)" }
         else {
             try {
-                $regBases = @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-                              "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")
-                $installed = $false
-                foreach ($base in $regBases) {
-                    $hit = Get-ChildItem $base -ErrorAction SilentlyContinue | Where-Object {
-                        (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like "*PDF-XChange*"
-                    }
-                    if ($hit) { $installed = $true; break }
-                }
-                if ($installed) {
+                if (Test-WingetInstalled "PDF-XChange") {
                     Log-File "PDF-XChange deja present - skip"
                     Done-Step "PDF-XChange Editor"
                 } else {
-                    Start-Process "winget" -ArgumentList "install -e --id TrackerSoftware.PDF-XChangeEditor --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow
-                    $ok = $false
-                    foreach ($base in $regBases) {
-                        $hit = Get-ChildItem $base -ErrorAction SilentlyContinue | Where-Object {
-                            (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like "*PDF-XChange*"
+                    $installed = $false
+                    if ($wingetReady) {
+                        $p = Start-Process "winget" -ArgumentList "install -e --id TrackerSoftware.PDF-XChangeEditor --source winget --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow -PassThru
+                        Log-File "PDF-XChange winget : code=$($p.ExitCode)"
+                        $deadline = (Get-Date).AddSeconds(60)
+                        while ((Get-Date) -lt $deadline -and -not $installed) {
+                            Start-Sleep -Seconds 3
+                            if (Test-WingetInstalled "PDF-XChange") { $installed = $true }
                         }
-                        if ($hit) { $ok = $true; break }
+                    } else {
+                        Log-File "PDF-XChange : winget non initialise, fallback direct"
                     }
-                    if ($ok) { Done-Step "PDF-XChange Editor" }
-                    else { Log-File "PDF-XChange : winget n'a rien installe"; Fail-Step "PDF-XChange Editor" }
+                    if (-not $installed) {
+                        Log-File "PDF-XChange : tentative MSI direct..."
+                        try {
+                            $msiUrl = "https://cdn.pdf-xchange.com/production/Editor_10.5.2.395_x64.msi"
+                            $msiPath = Join-Path $env:TEMP "pdfx_editor.msi"
+                            Invoke-WebRequest -Uri $msiUrl -OutFile $msiPath -UseBasicParsing -TimeoutSec 180
+                            Unblock-File $msiPath -ErrorAction SilentlyContinue
+                            $p2 = Start-Process "msiexec.exe" -ArgumentList "/i `"$msiPath`" /quiet /norestart" -Wait -NoNewWindow -PassThru
+                            Log-File "PDF-XChange MSI direct : code=$($p2.ExitCode)"
+                            Start-Sleep -Seconds 5
+                            if (Test-WingetInstalled "PDF-XChange") { $installed = $true }
+                            Remove-Item $msiPath -Force -ErrorAction SilentlyContinue
+                        } catch {
+                            Log-File "PDF-XChange MSI direct erreur : $($_.Exception.Message)"
+                        }
+                    }
+                    if ($installed) { Done-Step "PDF-XChange Editor" }
+                    else { Fail-Step "PDF-XChange Editor" }
                 }
             } catch { Fail-Step "PDF-XChange Editor" }
         }
         Inc-Progress
     }
 
-    # --- OneNote (winget desktop, PAS msstore, NE JAMAIS mettre a jour si present) ---
+    # --- OneNote (PC neuf : msstore puis winget) ---
     if ($cfg.onenote) {
         Add-Step "OneNote"
         if (-not $online) { Fail-Step "OneNote (hors-ligne)" }
         else {
             try {
                 $found = $false
-                if (Get-AppxPackage | Where-Object { $_.Name -match "OneNote" }) { $found = $true }
-                if (-not $found) {
-                    foreach ($base in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-                                        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
-                        $hit = Get-ChildItem $base -ErrorAction SilentlyContinue | Where-Object {
-                            (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -match "OneNote"
-                        }
-                        if ($hit) { $found = $true; break }
-                    }
-                }
+                if (Get-AppxPackage -AllUsers | Where-Object { $_.Name -match "OneNote" }) { $found = $true }
+                if (-not $found) { if (Test-WingetInstalled "OneNote") { $found = $true } }
                 if ($found) {
                     Log-File "OneNote deja present - AUCUNE action (protection donnees eleve)"
                     Done-Step "OneNote (deja present)"
                 } else {
-                    $p = Start-Process "winget" -ArgumentList "install -e --id Microsoft.OneNote --source winget --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow -PassThru
-                    Log-File "OneNote : code retour winget desktop = $($p.ExitCode)"
-                    $deadline = (Get-Date).AddMinutes(3); $installed = $false
+                    if (-not $wingetReady) { Log-File "OneNote : winget non initialise, tentative quand meme" }
+                    $p = Start-Process "winget" -ArgumentList "install -e --id Microsoft.OneNote --source msstore --accept-package-agreements --accept-source-agreements" -Wait -NoNewWindow -PassThru
+                    Log-File "OneNote msstore : code=$($p.ExitCode)"
+                    if ($p.ExitCode -ne 0) {
+                        Log-File "OneNote : msstore a echoue, tentative source winget..."
+                        $p2 = Start-Process "winget" -ArgumentList "install -e --id Microsoft.OneNote --source winget --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow -PassThru
+                        Log-File "OneNote winget : code=$($p2.ExitCode)"
+                    }
+                    $deadline = (Get-Date).AddSeconds(60); $installed = $false
                     while ((Get-Date) -lt $deadline -and -not $installed) {
                         Start-Sleep -Seconds 5
-                        if (Get-AppxPackage | Where-Object { $_.Name -match "OneNote" }) { $installed = $true }
+                        if (Get-AppxPackage -AllUsers | Where-Object { $_.Name -match "OneNote" }) { $installed = $true }
                     }
                     if ($installed) { Done-Step "OneNote" }
-                    else { Log-File "OneNote non installe (code $($p.ExitCode))"; Fail-Step "OneNote (non installe)" }
+                    else { Log-File "OneNote : non installe apres toutes tentatives"; Fail-Step "OneNote (non installe)" }
                 }
             } catch { Fail-Step "OneNote" }
         }
         Inc-Progress
     }
 
-    # --- Polices (zip, installe une seule fois) ---
+    # --- Polices (zip, log detaille) ---
     if ($cfg.polices) {
         Add-Step "Polices dyslexie"
         $regName = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
         $already = $false
         try {
             $fonts = (Get-ItemProperty -Path $regName -ErrorAction SilentlyContinue).PSObject.Properties.Name
-            if ($fonts | Where-Object { $_ -match "OpenDyslexic" }) { $already = $true }
-        } catch {}
+            $match = $fonts | Where-Object { $_ -match "OpenDyslexic|Atkinson|Lexend" }
+            if ($match) { $already = $true; Log-File "Polices deja detectees : $($match -join ', ')" }
+        } catch { Log-File "Polices : erreur lecture registre - $($_.Exception.Message)" }
         if ($already) {
-            Log-File "Polices deja installees - skip"
             Done-Step "Polices dyslexie (deja presentes)"
         }
         elseif (-not $online) { Fail-Step "Polices (hors-ligne)" }
         else {
             try {
+                Log-File "Polices : telechargement..."
                 $zipP = Join-Path $env:TEMP "polices.zip"
                 $extP = Join-Path $env:TEMP "polices_ext"
                 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
                 Invoke-WebRequest -Uri $UrlPolices -OutFile $zipP -UseBasicParsing -TimeoutSec 90
                 Unblock-File $zipP -ErrorAction SilentlyContinue
                 $bytes = [System.IO.File]::ReadAllBytes($zipP)
-                if ($bytes.Length -lt 4 -or $bytes[0] -ne 0x50 -or $bytes[1] -ne 0x4B) { throw "Lien invalide (pas un zip)" }
+                if ($bytes.Length -lt 4 -or $bytes[0] -ne 0x50 -or $bytes[1] -ne 0x4B) { throw "Lien invalide (pas un zip, taille=$($bytes.Length) octets)" }
                 if (Test-Path $extP) { Remove-Item $extP -Recurse -Force -ErrorAction SilentlyContinue }
                 New-Item -ItemType Directory -Path $extP -Force | Out-Null
                 Expand-Archive -Path $zipP -DestinationPath $extP -Force
                 $fontDir = [Environment]::GetFolderPath("Fonts")
                 $fontFiles = Get-ChildItem -Path $extP -Recurse -File | Where-Object { $_.Extension -in ".ttf",".otf",".ttc" }
+                Log-File "Polices : $($fontFiles.Count) fichier(s) trouve(s) dans le zip"
                 $nb = 0
                 foreach ($f in $fontFiles) {
                     Copy-Item $f.FullName -Destination $fontDir -Force
                     $value = $f.BaseName + " (TrueType)"
                     if ($f.Extension -eq ".otf") { $value = $f.BaseName + " (OpenType)" }
+                    if ($f.Extension -eq ".ttc") { $value = $f.BaseName + " (TrueType Collection)" }
                     New-ItemProperty -Path $regName -Name $value -Value (Join-Path $fontDir $f.Name) -PropertyType String -Force | Out-Null
+                    Log-File "  -> $($f.Name)"
                     $nb++
                 }
-                Log-File "Polices installees : $nb fichier(s)"
+                Log-File "Polices : BILAN = $nb fichier(s) installe(s)"
                 Remove-Item $zipP -Force -ErrorAction SilentlyContinue
                 Remove-Item $extP -Recurse -Force -ErrorAction SilentlyContinue
-                Done-Step "Polices dyslexie"
-            } catch { Fail-Step "Polices dyslexie" }
+                Done-Step "Polices dyslexie ($nb polices)"
+            } catch {
+                Log-File "Polices ERREUR : $($_.Exception.Message)"
+                Fail-Step "Polices dyslexie"
+            }
         }
         Inc-Progress
     }
 
-    # --- Extensions (desinstallables) ---
+    # --- Extensions navigateur ---
     if ($cfg.extensions) {
         Add-Step "Extensions navigateur"
         try {
@@ -550,17 +610,21 @@ $Window.Add_ContentRendered({
     if ($cfg.bureautique) {
         Add-Step "Logiciels bureautique"
         if (-not $online) { Fail-Step "Bureautique (hors-ligne)" }
+        elseif (-not $wingetReady) { Fail-Step "Bureautique (winget non initialise)" }
         else {
             try {
                 $apps = @("TheDocumentFoundation.LibreOffice","Google.Chrome","languagetool.LanguageTool")
-                foreach ($app in $apps) { Start-Process "winget" -ArgumentList "install -e --id $app --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow }
+                foreach ($app in $apps) {
+                    $p = Start-Process "winget" -ArgumentList "install -e --id $app --source winget --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow -PassThru
+                    Log-File "Bureautique $app : code=$($p.ExitCode)"
+                }
                 Done-Step "Logiciels bureautique"
             } catch { Fail-Step "Logiciels bureautique" }
         }
         Inc-Progress
     }
 
-    # --- Raccourci CompteRegion (via explorer.exe, cible stable) ---
+    # --- Raccourci CompteRegion ---
     Add-Step "Raccourci CompteRegion"
     try {
         Get-ChildItem $Desktop -Filter "Mes fichiers*.lnk" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -586,7 +650,7 @@ $Window.Add_ContentRendered({
     } catch { Fail-Step "Raccourci CompteRegion : $($_.Exception.Message)" }
     Inc-Progress
 
-    # --- SmartScreen ON ---
+# --- SmartScreen ON ---
     Add-Step "Reactivation SmartScreen"
     try {
         $regPath = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\System"
