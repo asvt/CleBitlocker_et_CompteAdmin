@@ -1,6 +1,6 @@
 # ============================================================
 # INSTALL PC - Executable unique
-# Version 1.2 - Fix Handy/PDF-XChange/OneNote/Polices
+# Version 1.3 - Fix Handy/PDF-XChange/OneNote/Polices
 #               winget source update global, scope machine Handy,
 #               fallback MSI PDF-XChange, log polices detaille
 # ============================================================
@@ -406,35 +406,62 @@ $Window.Add_ContentRendered({
         }
         Inc-Progress
     }
-
-    # --- WINGET SOURCE UPDATE (une seule fois, avant toute utilisation winget) ---
+# --- Helper : lance winget sans geler la fenetre, retourne le code retour ---
+    function Run-Winget {
+        param([string]$args_)
+        $Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
+        $proc = Start-Process "winget" -ArgumentList $args_ -PassThru -WindowStyle Hidden
+        while (-not $proc.HasExited) {
+            $Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
+            Start-Sleep -Milliseconds 300
+        }
+        return $proc.ExitCode
+    }
+# --- WINGET : verification + update (update ~1 min, fenetre vivante) ---
     $wingetReady = $false
     if ($online -and ($cfg.handy -or $cfg.pdfx -or $cfg.onenote -or $cfg.bureautique)) {
         Add-Step "Initialisation winget"
+        $StatusText.Text = "Mise a jour de la liste des logiciels (~1 min). NE PAS fermer..."
+        $Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
         try {
-            $p = Start-Process "winget" -ArgumentList "source update --accept-source-agreements" -Wait -NoNewWindow -PassThru
-            Log-File "winget source update : code=$($p.ExitCode)"
-            $wingetReady = ($p.ExitCode -eq 0)
-            if ($wingetReady) { Done-Step "Initialisation winget" }
-            else { Fail-Step "Initialisation winget (code $($p.ExitCode))" }
+            $v = Start-Process "winget" -ArgumentList "--version" -PassThru -WindowStyle Hidden
+            while (-not $v.HasExited) {
+                $Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
+                Start-Sleep -Milliseconds 200
+            }
+            if ($v.ExitCode -eq 0) {
+                $wingetReady = $true
+                Log-File "winget present et operationnel"
+                $p = Start-Process "winget" -ArgumentList "source update" -PassThru -WindowStyle Hidden
+                while (-not $p.HasExited) {
+                    $Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
+                    Start-Sleep -Milliseconds 300
+                }
+                Log-File "winget source update : code=$($p.ExitCode) (non bloquant)"
+                Done-Step "Initialisation winget"
+            } else {
+                Log-File "winget absent (code $($v.ExitCode))"
+                Fail-Step "Initialisation winget (absent)"
+            }
         } catch { Fail-Step "Initialisation winget" }
         Inc-Progress
     }
-# --- Handy (winget, scope machine + verification reelle) ---
+# --- Handy (dictee vocale) ---
     if ($cfg.handy) {
         Add-Step "Handy (dictee vocale)"
         if (-not $online) { Fail-Step "Handy (hors-ligne)" }
-        elseif (-not $wingetReady) { Fail-Step "Handy (winget non initialise)" }
         else {
             try {
                 $handyExe = Get-ChildItem "C:\Program Files\Handy","C:\Program Files (x86)\Handy","$env:LOCALAPPDATA\Programs\Handy" -Filter "Handy.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
                 if ($handyExe) {
                     Log-File "Handy deja present : $($handyExe.FullName)"
                 } else {
-                    $p = Start-Process "winget" -ArgumentList "install -e --id cjpais.Handy --source winget --scope machine --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow -PassThru
-                    Log-File "Handy : code retour winget = $($p.ExitCode)"
+                    $StatusText.Text = "Installation de Handy en cours..."
+                    $code = Run-Winget "install -e --id cjpais.Handy --accept-package-agreements --accept-source-agreements --silent"
+                    Log-File "Handy : code retour winget = $code"
                     $deadline = (Get-Date).AddSeconds(45)
                     while ((Get-Date) -lt $deadline -and -not $handyExe) {
+                        $Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
                         Start-Sleep -Seconds 3
                         $handyExe = Get-ChildItem "C:\Program Files\Handy","C:\Program Files (x86)\Handy","$env:LOCALAPPDATA\Programs\Handy" -Filter "Handy.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
                     }
@@ -457,8 +484,7 @@ $Window.Add_ContentRendered({
     } else {
         Log-File "Handy non demande (case decochee) - skip"
     }
-
-    # --- PDF-XChange (winget + fallback MSI direct) ---
+# --- PDF-XChange Editor ---
     if ($cfg.pdfx) {
         Add-Step "PDF-XChange Editor"
         if (-not $online) { Fail-Step "PDF-XChange (hors-ligne)" }
@@ -468,33 +494,15 @@ $Window.Add_ContentRendered({
                     Log-File "PDF-XChange deja present - skip"
                     Done-Step "PDF-XChange Editor"
                 } else {
+                    $StatusText.Text = "Installation de PDF-XChange en cours..."
+                    $code = Run-Winget "install -e --id TrackerSoftware.PDF-XChangeEditor --accept-package-agreements --accept-source-agreements --silent"
+                    Log-File "PDF-XChange : code retour winget = $code"
                     $installed = $false
-                    if ($wingetReady) {
-                        $p = Start-Process "winget" -ArgumentList "install -e --id TrackerSoftware.PDF-XChangeEditor --source winget --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow -PassThru
-                        Log-File "PDF-XChange winget : code=$($p.ExitCode)"
-                        $deadline = (Get-Date).AddSeconds(60)
-                        while ((Get-Date) -lt $deadline -and -not $installed) {
-                            Start-Sleep -Seconds 3
-                            if (Test-WingetInstalled "PDF-XChange") { $installed = $true }
-                        }
-                    } else {
-                        Log-File "PDF-XChange : winget non initialise, fallback direct"
-                    }
-                    if (-not $installed) {
-                        Log-File "PDF-XChange : tentative MSI direct..."
-                        try {
-                            $msiUrl = "https://cdn.pdf-xchange.com/production/Editor_10.5.2.395_x64.msi"
-                            $msiPath = Join-Path $env:TEMP "pdfx_editor.msi"
-                            Invoke-WebRequest -Uri $msiUrl -OutFile $msiPath -UseBasicParsing -TimeoutSec 180
-                            Unblock-File $msiPath -ErrorAction SilentlyContinue
-                            $p2 = Start-Process "msiexec.exe" -ArgumentList "/i `"$msiPath`" /quiet /norestart" -Wait -NoNewWindow -PassThru
-                            Log-File "PDF-XChange MSI direct : code=$($p2.ExitCode)"
-                            Start-Sleep -Seconds 5
-                            if (Test-WingetInstalled "PDF-XChange") { $installed = $true }
-                            Remove-Item $msiPath -Force -ErrorAction SilentlyContinue
-                        } catch {
-                            Log-File "PDF-XChange MSI direct erreur : $($_.Exception.Message)"
-                        }
+                    $deadline = (Get-Date).AddSeconds(60)
+                    while ((Get-Date) -lt $deadline -and -not $installed) {
+                        $Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
+                        Start-Sleep -Seconds 3
+                        if (Test-WingetInstalled "PDF-XChange") { $installed = $true }
                     }
                     if ($installed) { Done-Step "PDF-XChange Editor" }
                     else { Fail-Step "PDF-XChange Editor" }
@@ -503,8 +511,8 @@ $Window.Add_ContentRendered({
         }
         Inc-Progress
     }
-
-    # --- OneNote (PC neuf : msstore puis winget) ---
+	
+    # --- OneNote (ID communautaire Microsoft.Office.OneNote) ---
     if ($cfg.onenote) {
         Add-Step "OneNote"
         if (-not $online) { Fail-Step "OneNote (hors-ligne)" }
@@ -517,21 +525,18 @@ $Window.Add_ContentRendered({
                     Log-File "OneNote deja present - AUCUNE action (protection donnees eleve)"
                     Done-Step "OneNote (deja present)"
                 } else {
-                    if (-not $wingetReady) { Log-File "OneNote : winget non initialise, tentative quand meme" }
-                    $p = Start-Process "winget" -ArgumentList "install -e --id Microsoft.OneNote --source msstore --accept-package-agreements --accept-source-agreements" -Wait -NoNewWindow -PassThru
-                    Log-File "OneNote msstore : code=$($p.ExitCode)"
-                    if ($p.ExitCode -ne 0) {
-                        Log-File "OneNote : msstore a echoue, tentative source winget..."
-                        $p2 = Start-Process "winget" -ArgumentList "install -e --id Microsoft.OneNote --source winget --accept-package-agreements --accept-source-agreements --silent" -Wait -NoNewWindow -PassThru
-                        Log-File "OneNote winget : code=$($p2.ExitCode)"
-                    }
-                    $deadline = (Get-Date).AddSeconds(60); $installed = $false
+                    $StatusText.Text = "Installation de OneNote en cours..."
+                    $code = Run-Winget "install -e --id Microsoft.Office.OneNote --accept-package-agreements --accept-source-agreements --silent"
+                    Log-File "OneNote : code retour winget = $code"
+                    $installed = $false
+                    $deadline = (Get-Date).AddSeconds(60)
                     while ((Get-Date) -lt $deadline -and -not $installed) {
+                        $Window.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::Render)
                         Start-Sleep -Seconds 5
                         if (Get-AppxPackage -AllUsers | Where-Object { $_.Name -match "OneNote" }) { $installed = $true }
                     }
                     if ($installed) { Done-Step "OneNote" }
-                    else { Log-File "OneNote : non installe apres toutes tentatives"; Fail-Step "OneNote (non installe)" }
+                    else { Log-File "OneNote : non installe (code $code)"; Fail-Step "OneNote (non installe)" }
                 }
             } catch { Fail-Step "OneNote" }
         }
