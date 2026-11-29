@@ -1,14 +1,7 @@
 # ============================================================
 # INSTALL PC - Executable unique
-# Version 1.0 - Consolidation complete, accolades verifiees
-#   - Handy reinsere (bloc qui manquait)
-#   - PDF-XChange : verification registre (plus de faux OK)
-#   - OneNote : winget desktop (pas msstore) + protection donnees
-#   - NVSA : re-tel. seulement si nouvelle version, lance toujours
-#   - Balabolka / Polices : installe une seule fois
-#   - Raccourci via explorer.exe (fix redirection profil)
-#   - Cle BitLocker + CompteAdmin integres (PNL OU ordi)
-#   - Log AppendAllText, garde-fou reseau, anti-double-lancement
+# Version 1.1 - Detection internet via GitHub (pas Google),
+#               log renomme install_PC_log.txt
 # ============================================================
 
 $IsAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -35,7 +28,7 @@ if (-not $mutex.WaitOne(0)) {
 
 # --- Log ---
 $Source = Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName)
-$LogFile = Join-Path $Source "install_log.txt"
+$LogFile = Join-Path $Source "install_PC_log.txt"
 function Log-File {
     param([string]$msg)
     try {
@@ -87,8 +80,19 @@ if (-not (Test-Path $cfgPath)) {
     }
 }
 
+# --- Detection internet : teste GitHub en priorité (domaine utile), puis Google ---
 function Test-Internet {
-    try { $null = Invoke-WebRequest -Uri "https://www.google.com" -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop; return $true } catch { return $false }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    foreach ($probe in @("https://github.com", "https://www.google.com", "https://www.microsoft.com")) {
+        try {
+            $null = Invoke-WebRequest -Uri $probe -UseBasicParsing -TimeoutSec 8 -ErrorAction Stop
+            Log-File "Connexion OK via $probe"
+            return $true
+        } catch {
+            Log-File "Probe echouee : $probe"
+        }
+    }
+    return $false
 }
 
 # ============================================================
@@ -492,7 +496,7 @@ $Window.Add_ContentRendered({
         } catch {}
         if ($already) {
             Log-File "Polices deja installees - skip"
-            Done-Step "Polices dyslexie"
+            Done-Step "Polices dyslexie (deja presentes)"
         }
         elseif (-not $online) { Fail-Step "Polices (hors-ligne)" }
         else {
@@ -509,12 +513,15 @@ $Window.Add_ContentRendered({
                 Expand-Archive -Path $zipP -DestinationPath $extP -Force
                 $fontDir = [Environment]::GetFolderPath("Fonts")
                 $fontFiles = Get-ChildItem -Path $extP -Recurse -File | Where-Object { $_.Extension -in ".ttf",".otf",".ttc" }
+                $nb = 0
                 foreach ($f in $fontFiles) {
                     Copy-Item $f.FullName -Destination $fontDir -Force
                     $value = $f.BaseName + " (TrueType)"
                     if ($f.Extension -eq ".otf") { $value = $f.BaseName + " (OpenType)" }
                     New-ItemProperty -Path $regName -Name $value -Value (Join-Path $fontDir $f.Name) -PropertyType String -Force | Out-Null
+                    $nb++
                 }
+                Log-File "Polices installees : $nb fichier(s)"
                 Remove-Item $zipP -Force -ErrorAction SilentlyContinue
                 Remove-Item $extP -Recurse -Force -ErrorAction SilentlyContinue
                 Done-Step "Polices dyslexie"
