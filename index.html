@@ -42,18 +42,20 @@ body { font-family: 'Segoe UI', sans-serif; background: #f5f7fa; min-height: 100
       <div class="cell"><span class="ico">🧩</span><div><div class="label">Extensions lecture</div><div class="sub">BeeLine, Readapt…</div></div></div>
     </div>
   </div>
-  <div class="footer">
+ <div class="footer">
     <button class="btn" id="btnExe" onclick="stepExe()">📥 Télécharger l'installeur</button>
     <div class="instructions" id="instructions">
-      <strong>✅ L'installeur est téléchargé.</strong><br>
-      Double-clique sur <code>Install_PC.exe</code> et attends la fin (connexion requise).
+      <strong>✅ Téléchargement lancé.</strong> Si le fichier a disparu :
+      <button class="btn small" id="btnRetry" onclick="stepExe()" style="margin-top:8px;">🔁 Télécharger à nouveau</button>
     </div>
+  </div>
   </div>
 </div>
 <script>
 function stepExe() {
   const a = document.createElement('a');
   a.href = 'https://github.com/asvt/CleBitlocker_et_CompteAdmin/releases/latest/download/Install_PC.exe';
+  a.download = 'Install_PC.exe';   // force le nom, évite les "(1)" successifs
   a.click();
   document.getElementById('btnExe').disabled = true;
   document.getElementById('btnExe').textContent = '✓ Installeur téléchargé';
