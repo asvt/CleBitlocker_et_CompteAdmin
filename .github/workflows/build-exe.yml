@@ -1,0 +1,26 @@
+name: Build EXE from PS1
+
+on:
+  push:
+    paths:
+      - 'Install_PC.ps1'
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile PS1 to EXE
+        shell: pwsh
+        run: |
+          Install-Module ps2exe -Force -Scope CurrentUser
+          Import-Module ps2exe
+          Invoke-ps2exe "Install_PC.ps1" "Install_PC.exe" -noConsole -title "Installation des logiciels"
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Install_PC.exe
+          tag_name: build-${{ github.run_number }}
